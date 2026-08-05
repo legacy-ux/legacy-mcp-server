@@ -1,0 +1,99 @@
+name: Complete connection
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  legacy-connection:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: legacy_hub_test
+          POSTGRES_USER: legacy
+          POSTGRES_PASSWORD: legacy_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U legacy -d legacy_hub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://legacy:legacy_test@localhost:5432/legacy_hub_test
+      AUTH_SECRET_KEY: complete-connection-test-secret-not-for-production
+      ENVIRONMENT: test
+      LEGACY_HUB_BASE_URL: http://127.0.0.1:8000
+      LEGACY_MCP_TRANSPORT: streamable-http
+      LEGACY_MCP_HTTP_HOST: 127.0.0.1
+      LEGACY_MCP_HTTP_PORT: 8001
+
+    steps:
+      - name: Check out MCP server
+        uses: actions/checkout@v4
+        with:
+          path: legacy-mcp-server
+
+      - name: Check out Legacy Hub
+        uses: actions/checkout@v4
+        with:
+          repository: legacy-ux/legacy-hub
+          ref: build/legacy-hub-v1-core
+          path: legacy-hub
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install both services
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e './legacy-hub[dev]'
+          python -m pip install -e './legacy-mcp-server[dev]'
+
+      - name: Configure MCP authentication
+        working-directory: legacy-mcp-server
+        run: python tests/integration/write_test_token.py >> "$GITHUB_ENV"
+
+      - name: Migrate PostgreSQL
+        working-directory: legacy-hub
+        run: alembic upgrade head
+
+      - name: Synchronize Director Registry
+        working-directory: legacy-hub
+        run: python -m app.cli.seed_directors
+
+      - name: Start Legacy Hub
+        working-directory: legacy-hub
+        run: |
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/legacy-hub.log 2>&1 &
+          echo $! > /tmp/legacy-hub.pid
+
+      - name: Start Legacy MCP server
+        working-directory: legacy-mcp-server
+        run: |
+          legacy-mcp-server > /tmp/legacy-mcp-server.log 2>&1 &
+          echo $! > /tmp/legacy-mcp-server.pid
+
+      - name: Test ChatGPT-to-PostgreSQL connection
+        working-directory: legacy-mcp-server
+        run: pytest -q tests/integration/test_complete_connection.py
+
+      - name: Show service logs on failure
+        if: failure()
+        run: |
+          test ! -f /tmp/legacy-hub.log || cat /tmp/legacy-hub.log
+          test ! -f /tmp/legacy-mcp-server.log || cat /tmp/legacy-mcp-server.log
+
+      - name: Stop services
+        if: always()
+        run: |
+          test ! -f /tmp/legacy-mcp-server.pid || kill "$(cat /tmp/legacy-mcp-server.pid)" || true
+          test ! -f /tmp/legacy-hub.pid || kill "$(cat /tmp/legacy-hub.pid)" || true

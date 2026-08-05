@@ -50,3 +50,23 @@ ruff check .
 pytest
 ```
 
+## Complete connection
+
+The `Complete connection` GitHub Actions workflow configures and tests both repositories together:
+
+```text
+MCP client -> Legacy MCP Server -> Legacy Hub -> PostgreSQL
+```
+
+It checks out `legacy-ux/legacy-hub` from `build/legacy-hub-v1-core`, starts PostgreSQL 16,
+applies Alembic migrations, signs a short-lived non-human Owner token, starts both services, calls
+the MCP tools over streamable HTTP, and verifies the task, message, approval request, and audit
+records in PostgreSQL. The token exists only for the test run and is never committed.
+
+Production configuration requires these secrets and endpoints:
+
+- Legacy Hub: `DATABASE_URL` and `AUTH_SECRET_KEY`
+- MCP server: `LEGACY_HUB_BASE_URL` and `LEGACY_HUB_TOKEN`
+
+The MCP identity may request approval but cannot decide it; approval decisions remain human-only in
+Legacy Hub.
