@@ -1,11 +1,29 @@
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from legacy_mcp_server.client import LegacyHubClient
 from legacy_mcp_server.config import get_settings
 
-mcp = FastMCP("Legacy", instructions="Controlled access to Legacy Hub workflows and records.")
+mcp = FastMCP(
+    "Legacy",
+    instructions="Controlled access to Legacy Hub workflows and records.",
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[
+            "127.0.0.1:*",
+            "localhost:*",
+            "mcp.alllandscapetampa.net",
+            "mcp.alllandscapetampa.net:*",
+        ],
+        allowed_origins=[
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "https://mcp.alllandscapetampa.net",
+        ],
+    ),
+)
 
 
 def _client() -> LegacyHubClient:
@@ -202,4 +220,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
